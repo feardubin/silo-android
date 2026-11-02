@@ -91,7 +91,7 @@ class PassthroughSuppressingAudioSink(
         getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
 
     override fun getFormatSupport(format: Format): Int =
-        if (PassthroughSuppressionRegistry.isSuppressed(format) || forceDecode(format)) {
+        if (PassthroughSuppressionRegistry.isSuppressed(format) || forceDecode(format) || dtsDecodeOnFireOs(format)) {
             // Returning SUPPORTED_WITH_TRANSCODING still makes
             // MediaCodecAudioRenderer treat the encoded format as sink-
             // playable and select bypass/passthrough again. Mark only the
@@ -123,6 +123,15 @@ class PassthroughSuppressingAudioSink(
             .setMediaPeriodId(audioSinkConfig.mediaPeriodId)
             .build()
         super.configure(rebuilt)
+    }
+
+    // DEBUG EXPERIMENT 2 (ticket 2129): Fire OS before Android 10 under-feeds
+    // DTS passthrough (core and HD alike), so decode DTS locally to PCM.
+    private fun dtsDecodeOnFireOs(format: Format): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29 || android.os.Build.MANUFACTURER != "Amazon") return false
+        val mime = format.sampleMimeType ?: return false
+        return mime == androidx.media3.common.MimeTypes.AUDIO_DTS || mime == androidx.media3.common.MimeTypes.AUDIO_DTS_HD ||
+            mime == androidx.media3.common.MimeTypes.AUDIO_DTS_EXPRESS
     }
 
     // DEBUG EXPERIMENT (ticket 2129): on Fire OS before Android 10, pass
