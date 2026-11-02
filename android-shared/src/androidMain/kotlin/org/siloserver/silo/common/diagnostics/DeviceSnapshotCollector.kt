@@ -75,6 +75,7 @@ data class DiagnosticsAudioSnapshot(
     @SerialName("suppressed_formats") val suppressedFormats: List<String>,
     @SerialName("suppression_retry_used") val suppressionRetryUsed: Boolean = false,
     val outputs: List<DiagnosticsAudioOutputSnapshot> = emptyList(),
+    @SerialName("pre_q_evidence_debug") val preQEvidenceDebug: String? = null,
 )
 
 @Serializable
@@ -214,6 +215,7 @@ class AndroidDiagnosticsDeviceProbe(
                         maxChannels = device.channelCounts.maxOrNull() ?: 0,
                     )
                 },
+            preQEvidenceDebug = audioCapabilityManager.preQEvidenceDebug(),
         )
     }
 

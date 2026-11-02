@@ -458,6 +458,26 @@ class AudioCapabilityManager(
 
     @Volatile private var lastPreQEvidenceLog: String? = null
 
+    // DEBUG BUILD ONLY (ticket 2129): evidence inputs for the diagnostics device snapshot.
+    fun preQEvidenceDebug(): String = runCatching {
+        val intent = appContext.registerReceiver(null, android.content.IntentFilter(AudioManager.ACTION_HDMI_AUDIO_PLUG))
+        val raw = if (intent == null) "intent=null" else
+            "intent_state=${intent.getIntExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, -1)} " +
+                "intent_encodings=${intent.getIntArrayExtra(AudioManager.EXTRA_ENCODINGS)?.toList()} " +
+                "intent_max_channels=${if (intent.hasExtra(AudioManager.EXTRA_MAX_CHANNEL_COUNT)) intent.getIntExtra(AudioManager.EXTRA_MAX_CHANNEL_COUNT, -1) else "absent"} " +
+                "intent_extras=${intent.extras?.keySet()?.sorted()}"
+        val report = readHdmiAudioSinkReport()
+        val trustError = runCatching { preQHdmiEvidenceIsTrustedOrThrow() }
+        val resolver = appContext.contentResolver
+        "sdk=${Build.VERSION.SDK_INT} $raw report=${report?.let { "${it.encodings.sorted()}@${it.maxChannelCount}" }} " +
+            "trusted=${trustError.getOrNull()} trust_error=${trustError.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }} " +
+            "outputs=[${audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString(",") { "${it.type}/${sinkCategory(it)}" }}] " +
+            "encoded_surround_output=${Settings.Global.getString(resolver, "encoded_surround_output")} " +
+            "use_external_surround_sound_flag=${Settings.Global.getString(resolver, "use_external_surround_sound_flag")} " +
+            "external_surround_sound_enabled=${Settings.Global.getString(resolver, "external_surround_sound_enabled")} " +
+            "manufacturer=${Build.MANUFACTURER} entries=${_capabilities.value.entries.size}"
+    }.getOrElse { "debug_failed=${it.javaClass.simpleName}: ${it.message}" }
+
     private fun preQHdmiEvidenceIsTrusted(): Boolean = runCatching { preQHdmiEvidenceIsTrustedOrThrow() }.getOrDefault(false)
 
     private fun preQHdmiEvidenceIsTrustedOrThrow(): Boolean = run {
