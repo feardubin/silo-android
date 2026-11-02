@@ -431,17 +431,46 @@ class AudioCapabilityManager(
      * Inspection failures never earn entries. The raw report still supplies
      * the aggregate ceiling used for decoded audio.
      */
-    private fun preQHdmiEvidenceIsTrusted(): Boolean = runCatching {
+    // DEBUG BUILD ONLY (ticket 2129): records every pre-Q evidence input so a
+    // manual diagnostics report shows which check withheld the entries.
+    private fun logPreQEvidence(sinkReport: HdmiAudioSinkReport?, trusted: Boolean) {
+        val detail = runCatching {
+            val resolver = appContext.contentResolver
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString(",") {
+                "${it.type}/${sinkCategory(it)}"
+            }
+            "trusted=$trusted report=${sinkReport?.let { "${it.encodings.sorted()}@${it.maxChannelCount}" }} " +
+                "outputs=[$outputs] encoded_surround_output=${Settings.Global.getString(resolver, "encoded_surround_output")} " +
+                "use_external_surround_sound_flag=${Settings.Global.getString(resolver, "use_external_surround_sound_flag")} " +
+                "external_surround_sound_enabled=${Settings.Global.getString(resolver, "external_surround_sound_enabled")} " +
+                "manufacturer=${Build.MANUFACTURER}"
+        }.getOrElse { "trusted=$trusted inspect_failed=${it.javaClass.simpleName}: ${it.message}" }
+        val trustError = runCatching { preQHdmiEvidenceIsTrustedOrThrow() }.exceptionOrNull()
+        val line = detail + (trustError?.let { " trust_check_threw=${it.javaClass.simpleName}: ${it.message}" } ?: "")
+        if (line == lastPreQEvidenceLog) return
+        lastPreQEvidenceLog = line
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "PreQPassthrough",
+            line,
+        )
+    }
+
+    @Volatile private var lastPreQEvidenceLog: String? = null
+
+    private fun preQHdmiEvidenceIsTrusted(): Boolean = runCatching { preQHdmiEvidenceIsTrustedOrThrow() }.getOrDefault(false)
+
+    private fun preQHdmiEvidenceIsTrustedOrThrow(): Boolean = run {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         if (outputs.any {
                 sinkCategory(it) in setOf("usb", "bluetooth", "wired") ||
                     it.type == AudioDeviceInfo.TYPE_DOCK || it.type == AudioDeviceInfo.TYPE_HEARING_AID
             }
-        ) return@runCatching false
+        ) return@run false
         val resolver = appContext.contentResolver
         val surroundPolicy = Settings.Global.getString(resolver, "encoded_surround_output")
-        if (surroundPolicy != null && surroundPolicy.toIntOrNull() != 0) return@runCatching false
-        if (Settings.Global.getInt(resolver, "use_external_surround_sound_flag", 0) == 1) return@runCatching false
+        if (surroundPolicy != null && surroundPolicy.toIntOrNull() != 0) return@run false
+        if (Settings.Global.getInt(resolver, "use_external_surround_sound_flag", 0) == 1) return@run false
         val externalSurroundDevice = Build.MANUFACTURER == "Amazon" || Build.MANUFACTURER == "Xiaomi"
         // Fire OS sets external_surround_sound_enabled=1 whenever surround
         // output is on, and Media3 still merges the HDMI report in that case.
@@ -449,7 +478,7 @@ class AudioCapabilityManager(
         // entries only cover encodings in the raw HDMI report. Only the user's
         // explicit Stereo choice (0) withdraws the HDMI evidence.
         !externalSurroundDevice || Settings.Global.getString(resolver, "external_surround_sound_enabled") != "0"
-    }.getOrDefault(false)
+    }
 
     /**
      * Probe encoded layouts on Q+, or derive them from the HDMI sink's own
@@ -472,7 +501,11 @@ class AudioCapabilityManager(
         return buildPassthroughEntries(
             sdkInt = Build.VERSION.SDK_INT,
             encodings = encodings,
-            hdmiSinkReport = { sinkReport.takeIf { preQHdmiEvidenceIsTrusted() } },
+            hdmiSinkReport = {
+                val trusted = preQHdmiEvidenceIsTrusted()
+                logPreQEvidence(sinkReport, trusted)
+                sinkReport.takeIf { trusted }
+            },
             supportsLayout = { support, candidate ->
                 val format = runCatching {
                     AudioFormat.Builder()
