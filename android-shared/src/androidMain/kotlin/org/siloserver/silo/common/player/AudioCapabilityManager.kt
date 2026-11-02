@@ -489,14 +489,14 @@ class AudioCapabilityManager(
         ) return@run false
         val resolver = appContext.contentResolver
         val surroundPolicy = Settings.Global.getString(resolver, "encoded_surround_output")
-        if (surroundPolicy != null && surroundPolicy.toIntOrNull() != 0) return@runCatching false
+        if (surroundPolicy != null && surroundPolicy.toIntOrNull() != 0) return@run false
         // external_surround_sound_enabled is deliberately not consulted: a Fire
         // TV Cube (Fire OS 7) set to Surround Sound "Best Available" reports 0,
         // and Media3 merges the HDMI report whatever its value. The AC3/E-AC3
         // Media3 adds when it is 1 cannot earn entries, because entries only
         // cover encodings in the raw HDMI report.
         Settings.Global.getInt(resolver, "use_external_surround_sound_flag", 0) != 1
-    }.getOrDefault(false)
+    }
 
     /**
      * Probe encoded layouts on Q+, or derive them from the HDMI sink's own

@@ -181,7 +181,41 @@ class PlaybackAnalyticsListener : AnalyticsListener {
         elapsedSinceLastFeedMs: Long,
     ) {
         DiagnosticsPlaybackLogger.audioUnderrun()
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioTrackDebug",
+            "underrun bufferSize=$bufferSize bufferMs=$bufferSizeMs sinceLastFeedMs=$elapsedSinceLastFeedMs pos=${eventTime.currentPlaybackPositionMs}",
+        )
         emit(Event.AudioUnderrun)
+    }
+
+    // DEBUG (ticket 2129): audio track configuration and sink errors.
+    override fun onAudioTrackInitialized(
+        eventTime: AnalyticsListener.EventTime,
+        audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig,
+    ) {
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioTrackDebug",
+            "track init encoding=${audioTrackConfig.encoding} sampleRate=${audioTrackConfig.sampleRate} channelConfig=${audioTrackConfig.channelConfig} " +
+                "tunneling=${audioTrackConfig.tunneling} offload=${audioTrackConfig.offload} bufferSize=${audioTrackConfig.bufferSize}",
+        )
+    }
+
+    override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioTrackDebug",
+            "sink error ${audioSinkError.javaClass.simpleName}: ${audioSinkError.message}",
+        )
+    }
+
+    override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioTrackDebug",
+            "position advancing pos=${eventTime.currentPlaybackPositionMs}",
+        )
     }
 
     override fun onPlayerError(
@@ -189,6 +223,11 @@ class PlaybackAnalyticsListener : AnalyticsListener {
         error: PlaybackException,
     ) {
         Log.e(TAG, "Player error ${error.errorCodeName}: ${error.message}", error)
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioTrackDebug",
+            "player error ${error.errorCodeName}: ${error.message} cause=${error.cause?.javaClass?.simpleName}: ${error.cause?.message}",
+        )
         DiagnosticsPlaybackLogger.playerError()
         emit(Event.PlayerError(error))
     }

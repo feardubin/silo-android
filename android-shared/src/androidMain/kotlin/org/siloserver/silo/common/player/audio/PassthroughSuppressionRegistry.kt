@@ -99,6 +99,39 @@ class PassthroughSuppressingAudioSink(
             // it and queries the sink again with PCM.
             AudioSink.SINK_FORMAT_UNSUPPORTED
         } else {
-            delegate.getFormatSupport(format)
+            delegate.getFormatSupport(dtsCoreOnFireOs(format))
         }
+
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        val inputFormat = audioSinkConfig.format
+        val effective = dtsCoreOnFireOs(inputFormat)
+        org.siloserver.silo.common.diagnostics.SiloLog.w(
+            org.siloserver.silo.model.diagnostics.DiagnosticsLogCategory.PLAYBACK,
+            "AudioSinkConfig",
+            "configure in=${inputFormat.sampleMimeType}/${inputFormat.channelCount}ch/${inputFormat.sampleRate}Hz " +
+                "out=${effective.sampleMimeType} support=${delegate.getFormatSupport(effective)}",
+        )
+        if (effective === inputFormat) {
+            super.configure(audioSinkConfig)
+            return
+        }
+        @Suppress("DEPRECATION")
+        val rebuilt = AudioSink.AudioSinkConfig.Builder(effective)
+            .setPreferredBufferSizeOverride(audioSinkConfig.preferredBufferSizeOverride)
+            .setOutputChannelMapping(audioSinkConfig.outputChannelMapping)
+            .setTimeline(audioSinkConfig.timeline)
+            .setMediaPeriodId(audioSinkConfig.mediaPeriodId)
+            .build()
+        super.configure(rebuilt)
+    }
+
+    // DEBUG EXPERIMENT (ticket 2129): on Fire OS before Android 10, pass
+    // DTS-HD MA and DTS:X as DTS core, the same encoding Media3 uses when a
+    // sink does not advertise DTS-HD.
+    private fun dtsCoreOnFireOs(format: Format): Format {
+        if (android.os.Build.VERSION.SDK_INT >= 29 || android.os.Build.MANUFACTURER != "Amazon") return format
+        val mime = format.sampleMimeType ?: return format
+        if (mime != androidx.media3.common.MimeTypes.AUDIO_DTS_HD && mime != androidx.media3.common.MimeTypes.AUDIO_DTS_EXPRESS) return format
+        return format.buildUpon().setSampleMimeType(androidx.media3.common.MimeTypes.AUDIO_DTS).setCodecs(null).build()
+    }
 }
